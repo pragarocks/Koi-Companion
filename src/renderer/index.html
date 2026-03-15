@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Koi Companion</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body {
+    width:100vw; height:100vh; overflow:hidden;
+    background:transparent !important;
+    -webkit-app-region:no-drag;
+  }
+  canvas { display:block; background:transparent !important; }
+  #main-canvas { position:fixed; inset:0; pointer-events:none; z-index:5; }
+  #koi-3d { position:fixed; inset:0; pointer-events:none; z-index:6; background:transparent !important; }
+
+  #speech-bubble {
+    position:fixed;
+    background:rgba(255,255,255,0.93); backdrop-filter:blur(14px);
+    border:1px solid rgba(255,180,100,0.5); border-radius:20px 20px 20px 5px;
+    padding:10px 16px; font-family:'Georgia',serif; font-size:13px; color:#4a2c1a;
+    max-width:240px; line-height:1.55; opacity:0; transition:opacity 0.5s ease;
+    pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,0.14); z-index:500;
+  }
+  #speech-bubble.visible { opacity:1; }
+  #speech-bubble .source-tag { display:block; font-size:9px; color:rgba(180,120,60,0.7); margin-top:5px; font-style:italic; }
+
+  #status-panel {
+    position:fixed; top:20px; right:20px; display:flex; flex-direction:column; gap:6px;
+    pointer-events:auto; opacity:0; transition:opacity 0.4s; z-index:400; cursor:pointer;
+  }
+  #status-panel:hover, #status-panel.peek { opacity:0.88; }
+  .stat-bar { display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.48); backdrop-filter:blur(8px); border-radius:20px; padding:5px 10px; font-family:'Georgia',serif; font-size:11px; color:rgba(255,255,255,0.9); min-width:135px; }
+  .bar-track { flex:1; height:4px; background:rgba(255,255,255,0.15); border-radius:2px; overflow:hidden; }
+  .bar-fill  { height:100%; border-radius:2px; transition:width 1s ease; }
+  .bar-fill.hunger { background:linear-gradient(90deg,#f97316,#fbbf24); }
+  .bar-fill.health { background:linear-gradient(90deg,#ef4444,#f87171); }
+  .bar-fill.happy  { background:linear-gradient(90deg,#8b5cf6,#c4b5fd); }
+  .bar-fill.water  { background:linear-gradient(90deg,#0ea5e9,#7dd3fc); }
+
+  #ollama-dot { position:fixed; bottom:18px; right:18px; width:8px; height:8px; border-radius:50%; background:#555; pointer-events:none; z-index:300; transition:background 0.5s; }
+  #ollama-dot.online  { background:#22c55e; box-shadow:0 0 6px #22c55e; }
+  #ollama-dot.offline { background:#f87171; }
+  #ollama-dot.thinking{ background:#fbbf24; animation:pulse 0.8s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.4} }
+
+  #dream-overlay { position:fixed; inset:0; background:rgba(5,5,20,0.72); backdrop-filter:blur(4px); display:flex; flex-direction:column; align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity 1.2s ease; z-index:900; }
+  #dream-overlay.visible { opacity:1; pointer-events:auto; }
+  .dream-card { max-width:520px; text-align:center; padding:0 30px; }
+  .dream-label { font-family:'Georgia',serif; font-size:11px; letter-spacing:0.2em; color:rgba(180,180,255,0.6); text-transform:uppercase; margin-bottom:20px; }
+  .dream-text  { font-family:'Georgia',serif; font-size:18px; color:rgba(220,220,255,0.92); line-height:1.8; font-style:italic; margin-bottom:16px; }
+  .dream-greeting { font-family:'Georgia',serif; font-size:13px; color:rgba(255,220,150,0.8); line-height:1.6; margin-bottom:24px; }
+  .dream-close { background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:rgba(255,255,255,0.7); font-family:'Georgia',serif; font-size:12px; padding:8px 24px; border-radius:20px; cursor:pointer; }
+
+  #dead-overlay { position:fixed; inset:0; display:none; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); flex-direction:column; align-items:center; justify-content:center; z-index:800; }
+  .rip { font-family:'Georgia',serif; font-size:22px; color:rgba(220,220,220,0.9); margin-bottom:10px; text-shadow:0 2px 8px rgba(0,0,0,0.5); }
+  .revive-btn { background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:rgba(255,255,255,0.85); font-family:'Georgia',serif; font-size:13px; padding:10px 26px; border-radius:22px; cursor:pointer; margin-top:10px; }
+
+  #name-tag { position:fixed; font-family:'Georgia',serif; font-size:11px; color:rgba(255,255,255,0.7); text-shadow:0 1px 4px rgba(0,0,0,0.6); pointer-events:none; z-index:50; opacity:0; transition:opacity 0.3s; }
+  #fish-hover-zone { position:fixed; width:130px; height:90px; cursor:pointer; z-index:200; }
+  #season-label { position:fixed; bottom:14px; left:14px; font-family:'Georgia',serif; font-size:10px; color:rgba(200,220,255,0.4); pointer-events:none; z-index:300; }
+  #season-tint  { position:fixed; inset:0; pointer-events:none; z-index:1; transition:background 2s; }
+
+  #model-hint { position:fixed; bottom:32px; left:50%; transform:translateX(-50%); font-family:'Georgia',serif; font-size:10px; color:rgba(200,220,255,0.35); pointer-events:none; z-index:300; opacity:1; transition:opacity 1.5s; text-align:center; }
+  #model-hint.hidden { opacity:0; }
+</style>
+</head>
+<body>
+
+<div id="season-tint"></div>
+<canvas id="main-canvas"></canvas>
+<canvas id="koi-3d"></canvas>
+
+<div id="speech-bubble">
+  <span id="speech-text"></span>
+  <span class="source-tag" id="speech-source"></span>
+</div>
+
+<div id="status-panel">
+  <div class="stat-bar"><span>🍚</span><div class="bar-track"><div class="bar-fill hunger" id="bar-hunger" style="width:100%"></div></div><span id="val-hunger">100</span></div>
+  <div class="stat-bar"><span>❤️</span><div class="bar-track"><div class="bar-fill health" id="bar-health" style="width:100%"></div></div><span id="val-health">100</span></div>
+  <div class="stat-bar"><span>🌸</span><div class="bar-track"><div class="bar-fill happy"  id="bar-happy"  style="width:100%"></div></div><span id="val-happy">100</span></div>
+  <div class="stat-bar"><span>💧</span><div class="bar-track"><div class="bar-fill water"  id="bar-water"  style="width:100%"></div></div><span id="val-water">100</span></div>
+</div>
+
+<div id="ollama-dot" title="Hana's brain status"></div>
+<div id="season-label"></div>
+<div id="name-tag">Hana</div>
+<div id="fish-hover-zone"></div>
+<div id="model-hint">Hana 🐟</div>
+
+<div id="dream-overlay">
+  <div class="dream-card">
+    <div class="dream-label">💤 while you were away, Hana dreamed...</div>
+    <div class="dream-text" id="dream-text"></div>
+    <div class="dream-greeting" id="dream-greeting"></div>
+    <button class="dream-close" onclick="closeDream()">wake up ✦</button>
+  </div>
+</div>
+
+<div id="dead-overlay">
+  <div class="rip">🪦 <span id="dead-name">Hana</span> has passed...</div>
+  <div style="font-family:Georgia,serif;font-size:13px;color:rgba(200,200,200,0.7);margin-bottom:18px;">
+    She lived <span id="dead-age">0</span> days.<br>Rest in peace, little one.
+  </div>
+  <button class="revive-btn" onclick="reviveKoi()">🌸 Welcome a new Koi</button>
+</div>
+
+<script src="../assets/three.min.js"></script>
+<script src="../assets/GLTFLoader.js"></script>
+<script>
+'use strict';
+
+// ══════════════════════════════════════════════════════════════════
+//  CANVAS SETUP — pure 2D, works on any Electron transparent window
+// ══════════════════════════════════════════════════════════════════
+const W = window.innerWidth, H = window.innerHeight;
+const canvas = document.getElementById('main-canvas');
+canvas.width = W; canvas.height = H;
+const ctx = canvas.getContext('2d');
+
+// ══════════════════════════════════════════════════════════════════
+//  KOI FISH RENDERER
+// ══════════════════════════════════════════════════════════════════
+const COLOR_SCHEMES = {
+  classic:  { body:'#f97316', body2:'#fbbf24', fin:'rgba(251,191,36,0.75)',  spot1:'#ffffff', spot2:'#ef4444', head:'#fed7aa' },
+  kohaku:   { body:'#fef3c7', body2:'#fde68a', fin:'rgba(253,230,138,0.7)',  spot1:'#ef4444', spot2:'#dc2626', head:'#fef9ee' },
+  showa:    { body:'#1a1a1a', body2:'#374151', fin:'rgba(55,65,81,0.75)',    spot1:'#ef4444', spot2:'#ffffff', head:'#2a2a2a' },
+  asagi:    { body:'#38bdf8', body2:'#7dd3fc', fin:'rgba(125,211,252,0.7)',  spot1:'#ef4444', spot2:'#fca5a5', head:'#bae6fd' },
+  yamabuki: { body:'#fde047', body2:'#fbbf24', fin:'rgba(251,191,36,0.7)',   spot1:'#f59e0b', spot2:'#fef3c7', head:'#fef9c3' }
+};
+
+let colorScheme = 'classic';
+
+// Koi state
+let fishX = W * 0.5, fishY = H * 0.55;
+let fishAngle = 0;
+let fishSpeed = 0.8; // units/s in screen fraction
+let fishBehavior = 'relaxed';
+let isDead = false;
+let swimT = 0;
+let targetX = W * 0.4, targetY = H * 0.5;
+let waypointTimer = 0;
+
+// Ripples and bubbles (2D)
+const ripples  = [];
+const bubbles2d = [];
+const pellets2d = [];
+const particles2d = [];
+
+// ── Draw koi fish using Canvas 2D ──────────────────────────────
+function drawKoi(cx, cy, angle, t, scheme, dead=false, scale=1.0) {
+  const c = COLOR_SCHEMES[scheme] || COLOR_SCHEMES.classic;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  if(dead) ctx.rotate(Math.PI / 2 + Math.sin(t * 0.5) * 0.08);
+  ctx.scale(scale, scale);
+
+  const spd = fishSpeed;
+  const tailWag  = Math.sin(t * (spd * 5 + 2)) * 0.38 * Math.min(spd, 1.2);
+  const bodyWave = Math.sin(t * (spd * 5 + 2) * 0.7) * 0.12 * Math.min(spd, 1.0);
+
+  // Body length/width in px
+  const bL = 68, bW = 26;
+
+  // ── Tail ────────────────────────────────────────────────────
+  ctx.save();
+  ctx.translate(-bL * 0.75, 0);
+  ctx.rotate(tailWag);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-22, -28, -48, -38, -54, -18);
+  ctx.bezierCurveTo(-52, -6,  -38, 0, 0, 0);
+  ctx.fillStyle = c.fin;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-22, 22, -48, 32, -54, 16);
+  ctx.bezierCurveTo(-52, 6,  -38, 0, 0, 0);
+  ctx.fillStyle = c.fin;
+  ctx.fill();
+  ctx.restore();
+
+  // ── Pectoral fins ───────────────────────────────────────────
+  const finWave = Math.sin(t * 3.2) * 14;
+  [-1, 1].forEach(side => {
+    ctx.save();
+    ctx.translate(-10, side * bW * 0.55);
+    ctx.rotate(side * (0.4 + finWave * 0.012));
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 9, side * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = c.fin;
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // ── Dorsal fin ──────────────────────────────────────────────
+  ctx.save();
+  ctx.translate(10, 0);
+  ctx.rotate(bodyWave * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(-10, -bW * 0.7);
+  ctx.bezierCurveTo(0, -bW * 1.45, 20, -bW * 1.3, 28, -bW * 0.6);
+  ctx.lineTo(16, -bW * 0.7);
+  ctx.closePath();
+  ctx.fillStyle = c.fin;
+  ctx.fill();
+  ctx.restore();
+
+  // ── Body ────────────────────────────────────────────────────
+  ctx.save();
+  ctx.rotate(bodyWave);
+  const bodyGrad = ctx.createRadialGradient(10, -8, 4, 0, 0, bL * 0.8);
+  bodyGrad.addColorStop(0, c.head);
+  bodyGrad.addColorStop(0.4, c.body);
+  bodyGrad.addColorStop(1, c.body2);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, bL * 0.6, bW, 0, 0, Math.PI * 2);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // ── Markings ────────────────────────────────────────────────
+  ctx.beginPath();
+  ctx.ellipse(14, -8, 14, 10, -0.3, 0, Math.PI * 2);
+  ctx.fillStyle = c.spot1 + '99';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-14, 5, 11, 9, 0.4, 0, Math.PI * 2);
+  ctx.fillStyle = c.spot2 + '88';
+  ctx.fill();
+
+  // Wet sheen
+  const sheen = ctx.createLinearGradient(-bL*0.5, -bW, bL*0.5,  bW);
+  sheen.addColorStop(0,   'rgba(255,255,255,0.22)');
+  sheen.addColorStop(0.4, 'rgba(255,255,255,0.08)');
+  sheen.addColorStop(1,   'rgba(0,0,0,0.08)');
+  ctx.beginPath();
+  ctx.ellipse(0, 0, bL * 0.6, bW, 0, 0, Math.PI * 2);
+  ctx.fillStyle = sheen;
+  ctx.fill();
+  ctx.restore();
+
+  // ── Head ────────────────────────────────────────────────────
+  const headGrad = ctx.createRadialGradient(bL*0.55, 0, 2, bL*0.5, 0, 20);
+  headGrad.addColorStop(0, '#fff8f0');
+  headGrad.addColorStop(1, c.head);
+  ctx.beginPath();
+  ctx.ellipse(bL * 0.5, 0, 21, 18, 0, 0, Math.PI * 2);
+  ctx.fillStyle = headGrad;
+  ctx.fill();
+
+  // ── Eyes ────────────────────────────────────────────────────
+  [-1, 1].forEach(side => {
+    ctx.beginPath();
+    ctx.arc(bL * 0.57, side * 11, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#111';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(bL * 0.58, side * 10.5, 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  });
+
+  // ── Mouth whiskers ──────────────────────────────────────────
+  ctx.strokeStyle = c.head;
+  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = 0.7;
+  [-1, 1].forEach(side => {
+    ctx.beginPath();
+    ctx.moveTo(bL * 0.68, side * 5);
+    ctx.lineTo(bL * 0.82, side * 8);
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  WATER EFFECT (2D canvas)
+// ══════════════════════════════════════════════════════════════════
+let waveT = 0;
+function drawWater(t) {
+  // Gentle wave shimmer at the bottom third
+  const wY = H * 0.62;
+  ctx.save();
+  // Water body
+  const wg = ctx.createLinearGradient(0, wY - 40, 0, H);
+  wg.addColorStop(0, 'rgba(6,72,120,0)');
+  wg.addColorStop(0.15, 'rgba(6,82,138,0.14)');
+  wg.addColorStop(1,   'rgba(4,55,100,0.28)');
+  ctx.fillStyle = wg;
+  ctx.fillRect(0, wY - 40, W, H - wY + 40);
+
+  // Wave lines
+  for(let i = 0; i < 4; i++) {
+    const wy = wY + i * 18;
+    const amp = 3 - i * 0.5;
+    const spd = 0.6 + i * 0.15;
+    ctx.beginPath();
+    ctx.moveTo(0, wy);
+    for(let x = 0; x <= W; x += 8) {
+      const y = wy + Math.sin(x * 0.012 + t * spd + i) * amp
+                   + Math.sin(x * 0.007 + t * (spd - 0.2) + i * 2) * (amp * 0.5);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+    ctx.fillStyle = `rgba(100,180,220,${0.04 - i * 0.007})`;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, wy);
+    for(let x = 0; x <= W; x += 8) {
+      const y = wy + Math.sin(x * 0.012 + t * spd + i) * amp
+                   + Math.sin(x * 0.007 + t * (spd - 0.2) + i * 2) * (amp * 0.5);
+      ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(150,210,240,${0.12 - i * 0.02})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Caustic shimmer dots
+  const n = 12;
+  for(let i = 0; i < n; i++) {
+    const cx = (W * (i / n)) + Math.sin(t * 0.7 + i * 1.3) * 60;
+    const cy = wY + 30 + Math.sin(t * 0.5 + i * 0.9) * (H - wY - 60) * 0.35;
+    const r = 2 + Math.sin(t * 1.2 + i) * 1.5;
+    ctx.beginPath();
+    ctx.arc(cx % W, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(180,230,255,${0.06 + Math.sin(t + i) * 0.04})`;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  PARTICLES  (ripples, bubbles, pellets, seasonal)
+// ══════════════════════════════════════════════════════════════════
+function spawnRipple(x, y, str=1) {
+  ripples.push({ x, y, r:4, maxR: 60 + str * 30, life:1.0, str });
+}
+function tickRipples(dt) {
+  for(let i = ripples.length-1; i >= 0; i--) {
+    const r = ripples[i];
+    r.r  += (r.maxR - r.r) * dt * 1.4;
+    r.life -= dt * 0.7;
+    if(r.life <= 0){ ripples.splice(i,1); continue; }
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(140,200,255,${r.life * 0.35 * r.str})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function spawnBubble(x, y) {
+  bubbles2d.push({ x, y, r: 2+Math.random()*4, vy:-0.7-Math.random()*0.8, vx:(Math.random()-.5)*0.4, life:1.0, t:Math.random()*10 });
+}
+function tickBubbles(dt) {
+  for(let i = bubbles2d.length-1; i >= 0; i--) {
+    const b = bubbles2d[i];
+    b.x += b.vx + Math.sin(Date.now()*0.002 + b.t)*0.3;
+    b.y += b.vy;
+    b.life -= dt * 0.5;
+    if(b.life <= 0 || b.y < H * 0.1){ bubbles2d.splice(i,1); continue; }
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(180,220,255,${b.life * 0.5})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(b.x - b.r*0.3, b.y - b.r*0.3, b.r*0.3, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(255,255,255,${b.life*0.4})`;
+    ctx.fill();
+  }
+}
+
+function spawnPellet(x, y) {
+  pellets2d.push({ x, y, vy: 1.5, life: 4.0, splashed: false });
+}
+function tickPellets(dt) {
+  for(let i = pellets2d.length-1; i >= 0; i--) {
+    const p = pellets2d[i];
+    p.vy = Math.max(0.3, p.vy * 0.97);
+    p.y += p.vy;
+    p.life -= dt;
+    if(!p.splashed && Math.abs(p.y - fishY) < 40 && Math.abs(p.x - fishX) < 60) {
+      spawnRipple(p.x, p.y, 0.5);
+      p.splashed = true;
+    }
+    if(Math.abs(p.x-fishX)<50 && Math.abs(p.y-fishY)<40){ pellets2d.splice(i,1); continue; }
+    if(p.life <= 0){ pellets2d.splice(i,1); continue; }
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(139,69,19,${Math.min(1, p.life*0.4)})`;
+    ctx.fill();
+  }
+}
+
+// Seasonal 2d particles
+const PARTICLE_CONFIGS = {
+  cherry_blossom:{ emoji:'🌸',count:18,speedY:[0.4,1.0],speedX:[-0.3,0.3],wobble:0.015,size:[12,20],opacity:[0.5,0.9] },
+  maple_leaves:  { emoji:'🍂',count:14,speedY:[0.5,1.2],speedX:[-0.4,0.4],wobble:0.02, size:[14,22],opacity:[0.5,0.85] },
+  frost:         { emoji:'❄️',count:12,speedY:[0.2,0.6],speedX:[-0.1,0.1],wobble:0.008,size:[10,16],opacity:[0.3,0.6] },
+  shimmer:       { emoji:'✨',count:10,speedY:[-0.3,0.3],speedX:[-0.2,0.2],wobble:0.03, size:[8,14], opacity:[0.3,0.7] }
+};
+let activeSeasonalType = null, seasonalSpawnTimer = 0;
+function spawnSeasonalParticle(type) {
+  const c = PARTICLE_CONFIGS[type]; if(!c) return;
+  particles2d.push({ type,x:Math.random()*W,y:-30,
+    speedX:c.speedX[0]+Math.random()*(c.speedX[1]-c.speedX[0]),
+    speedY:c.speedY[0]+Math.random()*(c.speedY[1]-c.speedY[0]),
+    wobble:c.wobble,wobblePhase:Math.random()*Math.PI*2,
+    size:c.size[0]+Math.random()*(c.size[1]-c.size[0]),
+    opacity:c.opacity[0]+Math.random()*(c.opacity[1]-c.opacity[0]),
+    rotation:Math.random()*Math.PI*2,rotSpeed:(Math.random()-0.5)*0.04,
+    emoji:c.emoji,life:1.0
+  });
+}
+function tickParticles2d(dt) {
+  if(activeSeasonalType && PARTICLE_CONFIGS[activeSeasonalType]) {
+    seasonalSpawnTimer -= dt;
+    if(seasonalSpawnTimer <= 0) {
+      if(particles2d.length < PARTICLE_CONFIGS[activeSeasonalType].count) spawnSeasonalParticle(activeSeasonalType);
+      seasonalSpawnTimer = 2.5 + Math.random()*2;
+    }
+  }
+  for(let i = particles2d.length-1; i >= 0; i--) {
+    const p = particles2d[i];
+    p.wobblePhase += p.wobble; p.x += p.speedX + Math.sin(p.wobblePhase)*0.4; p.y += p.speedY; p.rotation += p.rotSpeed;
+    if(p.y > H*0.85) p.life -= dt*0.8;
+    ctx.save(); ctx.globalAlpha = p.opacity * Math.max(0,p.life);
+    ctx.translate(p.x, p.y); ctx.rotate(p.rotation);
+    ctx.font = `${p.size}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(p.emoji, 0, 0); ctx.restore();
+    if(p.y > H+40 || p.life <= 0) particles2d.splice(i,1);
+  }
+}
+function triggerBirthday() {
+  for(let i = 0; i < 20; i++) setTimeout(() => {
+    particles2d.push({type:'b',x:Math.random()*W,y:H*0.3+Math.random()*H*0.4,speedX:(Math.random()-0.5)*3,speedY:(Math.random()-0.5)*3,wobble:0,wobblePhase:0,size:16+Math.random()*10,opacity:0.9,rotation:0,rotSpeed:0.1,emoji:['🎉','✨','🌟','💫','🎊'][Math.floor(Math.random()*5)],life:1.2});
+  }, i*80);
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  SWIM STATE MACHINE
+// ══════════════════════════════════════════════════════════════════
+const BOUNDS = { xMin: 80, xMax: W-80, yMin: H*0.2, yMax: H*0.8 };
+let rippleTimer = 0, wakeTimer = 0;
+
+function newWaypoint(beh) {
+  const mx = BOUNDS.xMin + Math.random()*(BOUNDS.xMax-BOUNDS.xMin);
+  const my = BOUNDS.yMin + Math.random()*(BOUNDS.yMax-BOUNDS.yMin);
+  if(beh==='drifting') return { x: W*0.5+(Math.random()-.5)*W*0.3, y: H*0.5+(Math.random()-.5)*H*0.2 };
+  if(beh==='frantic')  return { x: mx, y: my };
+  if(beh==='curious')  return { x: mx, y: BOUNDS.yMin + Math.random()*(BOUNDS.yMax-BOUNDS.yMin)*0.6 };
+  if(beh==='acrobatic'){ const t=Date.now()/1000; return { x: W/2+Math.sin(t*0.7)*W*0.3, y: H/2+Math.cos(t*1.1)*H*0.2 }; }
+  return { x: mx, y: my };
+}
+
+// Color tint state
+let tintTarget = { r:1.0, g:0.64, b:0.28 };
+let tintCurrent = { r:1.0, g:0.64, b:0.28 };
+const TINTS = {
+  normal:{r:1,g:0.6,b:0.2}, vivid:{r:1,g:0.55,b:0.1}, muted:{r:0.75,g:0.5,b:0.35},
+  pale:{r:0.9,g:0.75,b:0.6}, dim:{r:0.6,g:0.45,b:0.3}, murky:{r:0.65,g:0.6,b:0.4},
+  desaturate:{r:0.7,g:0.65,b:0.6}, golden:{r:1,g:0.78,b:0.1}, twilight:{r:0.5,g:0.4,b:0.7}, grey:{r:0.5,g:0.5,b:0.5}
+};
+function setTint(n){ tintTarget = TINTS[n] || TINTS.normal; }
+
+// ══════════════════════════════════════════════════════════════════
+//  MAIN ANIMATION LOOP
+// ══════════════════════════════════════════════════════════════════
+let lastT = 0;
+function animate(ts) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((ts - lastT) / 1000, 0.05); lastT = ts;
+  const t  = ts / 1000;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // ── Fish movement ────────────────────────────────────────────
+  if(!isDead) {
+    const dx = targetX - fishX, dy = targetY - fishY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if(dist > 8) {
+      fishX += (dx/dist) * fishSpeed * 100 * dt;
+      fishY += (dy/dist) * fishSpeed * 100 * dt;
+      let ang = Math.atan2(dy, dx);
+      let da = ang - fishAngle;
+      while(da >  Math.PI) da -= Math.PI*2;
+      while(da < -Math.PI) da += Math.PI*2;
+      fishAngle += da * dt * 4.5;
+    } else {
+      waypointTimer -= dt;
+      if(waypointTimer <= 0) {
+        const wp = newWaypoint(fishBehavior);
+        targetX = wp.x; targetY = wp.y;
+        waypointTimer = fishBehavior==='frantic' ? 0.6 : fishBehavior==='curious' ? 1.0 : 1.5+Math.random()*2.5;
+      }
+    }
+    // Keep in bounds
+    fishX = Math.max(BOUNDS.xMin, Math.min(BOUNDS.xMax, fishX));
+    fishY = Math.max(BOUNDS.yMin, Math.min(BOUNDS.yMax, fishY));
+  } else {
+    // Dead — float upward slowly and roll
+    fishY += (H * 0.3 - fishY) * dt * 0.3;
+    fishAngle += (Math.PI/2 - fishAngle) * dt * 1.5;
+  }
+  swimT += dt;
+
+  // Ripples wake
+  rippleTimer -= dt;
+  if(rippleTimer <= 0 && !isDead && fishSpeed > 0.4) {
+    spawnRipple(fishX, fishY, fishSpeed * 0.4);
+    rippleTimer = 0.6 + Math.random()*0.8;
+  }
+  // Bubbles
+  if(Math.random() < dt * 0.9 * fishSpeed && !isDead)
+    spawnBubble(fishX + (Math.random()-.5)*20, fishY - 10);
+
+  // Tint lerp
+  const lr = dt * 0.4;
+  tintCurrent.r += (tintTarget.r - tintCurrent.r) * lr;
+  tintCurrent.g += (tintTarget.g - tintCurrent.g) * lr;
+  tintCurrent.b += (tintTarget.b - tintCurrent.b) * lr;
+
+  // Pick effective scheme (tinted for special states)
+  const cs = COLOR_SCHEMES[colorScheme] || COLOR_SCHEMES.classic;
+
+  // Draw particles behind fish
+  tickRipples(dt);
+  tickBubbles(dt);
+  tickPellets(dt);
+  tickParticles2d(dt);
+
+  // Draw fish (2D fallback — hidden once 3D loads)
+  if(!use3D){
+    const fishScale = 1.0 + Math.sin(swimT * 0.4) * 0.012;
+    drawKoi(fishX, fishY, fishAngle, swimT, colorScheme, isDead, fishScale);
+  }
+
+  // HUD update
+  updateHUD();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  HUD
+// ══════════════════════════════════════════════════════════════════
+function updateHUD() {
+  const hz  = document.getElementById('fish-hover-zone');
+  const nt  = document.getElementById('name-tag');
+  const sb  = document.getElementById('speech-bubble');
+  hz.style.left = (fishX - 65) + 'px';
+  hz.style.top  = (fishY - 45) + 'px';
+  nt.style.left = (fishX - 18) + 'px';
+  nt.style.top  = (fishY + 42) + 'px';
+  if(sb.classList.contains('visible')) {
+    sb.style.left = Math.min(fishX + 22, W - 260) + 'px';
+    sb.style.top  = Math.max(fishY - 65, 10) + 'px';
+  }
+}
+
+function updateBars(v) {
+  const p = x => Math.round(Math.max(0, Math.min(100, x || 0)));
+  document.getElementById('bar-hunger').style.width = p(v.hunger) + '%';
+  document.getElementById('bar-health').style.width = p(v.health) + '%';
+  document.getElementById('bar-happy').style.width  = p(v.happiness) + '%';
+  document.getElementById('bar-water').style.width  = p(v.water_quality) + '%';
+  document.getElementById('val-hunger').textContent = p(v.hunger);
+  document.getElementById('val-health').textContent = p(v.health);
+  document.getElementById('val-happy').textContent  = p(v.happiness);
+  document.getElementById('val-water').textContent  = p(v.water_quality);
+}
+
+let speechTO = null;
+function showSpeech(text, source='') {
+  const sb = document.getElementById('speech-bubble');
+  document.getElementById('speech-text').textContent = text;
+  document.getElementById('speech-source').textContent = source==='ollama' ? '✦ hana' : source==='fallback_offline' ? '✦ offline' : '';
+  sb.classList.add('visible');
+  if(speechTO) clearTimeout(speechTO);
+  speechTO = setTimeout(() => sb.classList.remove('visible'), Math.max(5000, text.length * 80));
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  SEASONAL + DREAM
+// ══════════════════════════════════════════════════════════════════
+const SEASON_TINTS = { spring:'rgba(255,220,230,0.04)',summer:'rgba(255,250,200,0.03)',autumn:'rgba(255,200,150,0.05)',winter:'rgba(180,210,255,0.05)' };
+function applySeasonal(data) {
+  if(!data) return;
+  document.getElementById('season-tint').style.background = SEASON_TINTS[data.season] || 'transparent';
+  const icons = { spring:'🌸',summer:'☀️',autumn:'🍂',winter:'❄️' };
+  document.getElementById('season-label').textContent = (icons[data.season]||'') + ' ' + (data.season||'');
+  if(data.events && data.events.some(e => e.type==='midnight')) { fishSpeed = Math.min(fishSpeed, 0.6); setTint('twilight'); }
+  if(data.events && data.events.some(e => e.type==='sunrise')) setTint('golden');
+  const pe = data.events && data.events.find(e => PARTICLE_CONFIGS[e.type]);
+  activeSeasonalType = pe ? pe.type : null;
+  if(data.events && data.events.some(e => e.type==='birthday')) { triggerBirthday(); setTimeout(()=>showSpeech("Wait... is today my birthday?! I feel FAMOUS. 🎂",'hana'),2000); }
+}
+function showDream(dream) {
+  document.getElementById('dream-text').textContent = dream.dream||'';
+  document.getElementById('dream-greeting').textContent = dream.greeting||'';
+  document.getElementById('dream-overlay').classList.add('visible');
+  setTimeout(()=>closeDream(), 14000);
+}
+function closeDream() { document.getElementById('dream-overlay').classList.remove('visible'); }
+
+// ══════════════════════════════════════════════════════════════════
+//  IPC
+// ══════════════════════════════════════════════════════════════════
+if(window.koiAPI) {
+  window.koiAPI.onVitalsUpdate(v => {
+    updateBars(v); isDead = !v.is_alive;
+    if(v.name) document.getElementById('name-tag').textContent = v.name;
+    const dO = document.getElementById('dead-overlay');
+    if(!v.is_alive) { dO.style.display='flex'; document.getElementById('dead-name').textContent=v.name||'Hana'; document.getElementById('dead-age').textContent=Math.floor(v.age_days||0); }
+    else dO.style.display = 'none';
+  });
+  window.koiAPI.onHanaThought(data => {
+    const { thought, vitals } = data; if(!thought) return;
+    showSpeech(thought.thought, thought._source);
+    fishBehavior = thought.behavior || 'relaxed';
+    fishSpeed    = Math.max(0.1, Math.min(2.0, thought.swim_speed || 0.8));
+    setTint(thought.color_tint || 'normal');
+    if(thought.wants_attention) { targetX = fishX+(Math.random()-.5)*150; targetY = fishY+(Math.random()-.5)*80; waypointTimer=3; }
+    if(vitals) updateBars(vitals);
+  });
+  window.koiAPI.onFishAction(data => {
+    if(data.vitals) updateBars(data.vitals);
+    if(data.type === 'feed') {
+      for(let i=0;i<6;i++) setTimeout(()=>spawnPellet(fishX+(Math.random()-.5)*80, fishY-120), i*120);
+      fishBehavior='curious'; fishSpeed=1.3;
+      setTimeout(()=>{ fishBehavior='relaxed'; fishSpeed=0.8; }, 6000);
+    } else if(data.type === 'water_change') {
+      for(let i=0;i<5;i++) setTimeout(()=>spawnRipple(fishX+(Math.random()-.5)*150, fishY+(Math.random()-.5)*80, 1.5), i*180);
+      fishBehavior='acrobatic'; fishSpeed=1.4; setTint('vivid');
+      setTimeout(()=>{ fishBehavior='relaxed'; fishSpeed=0.8; setTint('normal'); }, 8000);
+    }
+  });
+  window.koiAPI.onHanaDream(dream => showDream(dream));
+  window.koiAPI.onSeasonalUpdate(data => applySeasonal(data));
+  window.koiAPI.onOllamaStatus(s => {
+    const dot = document.getElementById('ollama-dot');
+    dot.classList.remove('online','offline','thinking');
+    dot.classList.add(s.running && s.modelFound ? 'online' : 'offline');
+  });
+  window.koiAPI.onFishDied(() => { isDead=true; fishSpeed=0; setTint('grey'); activeSeasonalType=null; });
+  (async () => {
+    const [vitals, seasonal] = await Promise.all([window.koiAPI.getVitals(), window.koiAPI.getSeasonal()]);
+    if(vitals){ updateBars(vitals); isDead=!vitals.is_alive; if(vitals.name) document.getElementById('name-tag').textContent=vitals.name; }
+    if(seasonal) applySeasonal(seasonal);
+    const s = await window.koiAPI.getOllamaStatus();
+    document.getElementById('ollama-dot').classList.add(s.running && s.modelFound ? 'online' : 'offline');
+  })();
+}
+
+// ── Hover zone ──────────────────────────────────────────────────
+const hoverZone   = document.getElementById('fish-hover-zone');
+const statusPanel = document.getElementById('status-panel');
+const nameTag     = document.getElementById('name-tag');
+hoverZone.addEventListener('mouseenter', () => {
+  window.koiAPI && window.koiAPI.setMouseEvents(false);
+  statusPanel.style.opacity='0.9'; nameTag.style.opacity='1';
+  spawnRipple(fishX, fishY, 0.4);
+});
+hoverZone.addEventListener('mouseleave', () => {
+  window.koiAPI && window.koiAPI.setMouseEvents(true);
+  statusPanel.style.opacity='0'; nameTag.style.opacity='0';
+});
+hoverZone.addEventListener('click', () => {
+  window.koiAPI && window.koiAPI.openSettings();
+  spawnRipple(fishX, fishY, 0.8);
+});
+
+async function reviveKoi() {
+  if(!window.koiAPI) return;
+  const vitals = await window.koiAPI.reviveKoi();
+  isDead=false; fishSpeed=0.7; fishBehavior='drifting'; setTint('pale');
+  colorScheme='kohaku';
+  if(vitals) updateBars(vitals);
+  document.getElementById('dead-overlay').style.display='none';
+}
+
+// ── Hide hint after a moment ─────────────────────────────────────
+setTimeout(() => {
+  const h = document.getElementById('model-hint');
+  h.classList.add('hidden');
+}, 3000);
+
+// ── WebGL probe (SwiftShader test) ───────────────────────────────
+(function(){
+  try {
+    const tc = document.createElement('canvas');
+    const gl = tc.getContext('webgl') || tc.getContext('experimental-webgl');
+    if(gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+      console.log('[Koi] WebGL probe OK — renderer:', renderer);
+    } else {
+      console.error('[Koi] WebGL probe FAILED — swiftshader did not help');
+    }
+  } catch(e) { console.error('[Koi] WebGL probe exception:', e.message); }
+})();
+
+// ── Opening ripples ──────────────────────────────────────────────
+setTimeout(() => {
+  for(let i=0;i<3;i++) setTimeout(()=>spawnRipple(fishX+(Math.random()-.5)*100, fishY+(Math.random()-.5)*60, 0.8), i*350);
+}, 800);
+
+// ── GO ───────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+//  3D LAYER — Three.js + koi.glb (SwiftShader WebGL)
+// ══════════════════════════════════════════════════════════════════
+let use3D = false;
+let renderer3d, scene3d, camera3d, koi3d, mixer3d;
+
+function init3D(){
+  if(typeof THREE === 'undefined'){ console.warn('[3D] THREE not loaded'); return; }
+
+  const c3 = document.getElementById('koi-3d');
+  c3.width = W; c3.height = H;
+
+  try{
+    renderer3d = new THREE.WebGLRenderer({ canvas:c3, alpha:true, antialias:true, premultipliedAlpha:false });
+    renderer3d.setSize(W, H);
+    renderer3d.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer3d.setClearColor(0x000000, 0);
+    renderer3d.shadowMap.enabled = true;
+  }catch(e){ console.error('[3D] WebGLRenderer failed:', e.message); return; }
+
+  scene3d  = new THREE.Scene();
+  camera3d = new THREE.PerspectiveCamera(45, W/H, 0.1, 1000);
+  camera3d.position.set(0, 0, 14);
+
+  scene3d.add(new THREE.AmbientLight(0x88aacc, 0.9));
+  const sun = new THREE.DirectionalLight(0xffd4a0, 1.6);
+  sun.position.set(6, 10, 8); scene3d.add(sun);
+  const fill = new THREE.DirectionalLight(0xaaddff, 0.6);
+  fill.position.set(-4, 8, 2); scene3d.add(fill);
+
+  // Load GLB via IPC (bypasses file:// XHR)
+  if(!window.koiAPI || !window.koiAPI.readAsset){ console.warn('[3D] readAsset not available'); return; }
+  document.getElementById('model-hint').textContent = 'loading 3D koi...';
+  document.getElementById('model-hint').classList.remove('hidden');
+
+  window.koiAPI.readAsset('koi.glb').then(buf => {
+    if(!buf){ console.warn('[3D] koi.glb not found'); return; }
+    const arr = buf.data ? new Uint8Array(buf.data) : new Uint8Array(Object.values(buf));
+    const ab  = arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
+    console.log('[3D] Parsing koi.glb, bytes:', ab.byteLength);
+
+    // Minimal GLB parser using THREE.GLTFLoader if available
+    if(!THREE.GLTFLoader){ console.warn('[3D] GLTFLoader not found'); return; }
+    const loader = new THREE.GLTFLoader();
+    loader.parse(ab, '', gltf => {
+      const model = gltf.scene;
+      let meshNode = null;
+      model.traverse(c => {
+        c.castShadow = true;
+        if(c.isMesh){ meshNode = c; if(c.material){ c.material.roughness=0.3; c.material.needsUpdate=true; } }
+      });
+      const box = new THREE.Box3().setFromObject(model);
+      // 🐟 SIZE ADJUSTMENT: Increase base size here (was 2.4, now 5.0)
+      const sc  = 5.0 / Math.max(...box.getSize(new THREE.Vector3()).toArray());
+      model.scale.setScalar(sc);
+      box.setFromObject(model);
+      model.position.sub(box.getCenter(new THREE.Vector3()));
+      
+      // 🐟 ORIENTATION FIX:
+      // We wrap the model so we can adjust its native resting orientation.
+      // lookAt() expects Head = -Z, Back = +Y.
+      // If the fish swims sideways, change these values! (e.g. 0, -Math.PI/2, etc)
+      model.rotation.set(0, -Math.PI / 2, 0); 
+      
+      const wrapper = new THREE.Group();
+      wrapper.add(model);
+      koi3d = wrapper;
+      scene3d.add(koi3d);
+
+      if(gltf.animations && gltf.animations.length){
+        const target = meshNode || model;
+        mixer3d = new THREE.AnimationMixer(target);
+        gltf.animations.forEach(clip => {
+          const fixed = new THREE.AnimationClip(clip.name, clip.duration,
+            clip.tracks.map(t => {
+              const d = t.name.indexOf('.');
+              return d !== -1
+                ? new THREE.NumberKeyframeTrack('.'+t.name.slice(d+1), t.times, t.values, t.getInterpolation())
+                : t;
+            }));
+          const a = mixer3d.clipAction(fixed);
+          a.setLoop(THREE.LoopRepeat, Infinity); 
+          a.setEffectiveTimeScale(2.5); // 🐟 ANIMATION FIX: Play baked animation 2.5x faster
+          a.play();
+        });
+        console.log('[3D] Animation playing:', gltf.animations[0].name);
+      }
+
+      use3D = true;
+      document.getElementById('model-hint').textContent = '✦ 3D koi loaded';
+      setTimeout(() => document.getElementById('model-hint').classList.add('hidden'), 2500);
+      console.log('[3D] koi.glb loaded — switching to 3D renderer ✅');
+
+      // 3D render loop
+      const dummy = new THREE.Object3D();
+      (function render3d(){
+        requestAnimationFrame(render3d);
+        if(!use3D || !koi3d) return;
+        
+        // Map 2D screen coords to 3D world coords
+        const wx = ((fishX/W)*2 - 1) * 9.0;
+        const wy = -((fishY/H)*2 - 1) * 5.0;
+        
+        // 🐟 DEPTH SCALING: Oscillate Z to swim close to screen & far away
+        const wz = Math.sin(swimT * 0.4) * 6.5 + 1.5; 
+        
+        const targetPos = new THREE.Vector3(wx, wy, wz);
+        
+        // Smooth position movement
+        koi3d.position.lerp(targetPos, 0.06);
+        
+        // Smooth rotation to face the direction of movement
+        const vel = targetPos.clone().sub(koi3d.position);
+        if(vel.lengthSq() > 0.001) {
+          const lookTarget = koi3d.position.clone().add(vel);
+          dummy.position.copy(koi3d.position);
+          dummy.lookAt(lookTarget);
+          
+          if(isDead) {
+            dummy.rotateZ(Math.PI); 
+          } else {
+            // 🐟 PROCEDURAL WIGGLE: Much smoother, slower wobble for a relaxed swimming effect
+            const speedScale = Math.min(1.0, vel.length() * 2.5);
+            const wag = Math.sin(swimT * 5.0) * 0.08 * speedScale;
+            dummy.rotateY(wag);
+          }
+          
+          koi3d.quaternion.slerp(dummy.quaternion, 0.05);
+        }
+
+        if(mixer3d) mixer3d.update(1/60);
+        renderer3d.render(scene3d, camera3d);
+      })();
+
+    }, err => console.warn('[3D] Parse error:', err.message||err));
+  }).catch(e => console.error('[3D] readAsset error:', e));
+}
+
+console.log('[Koi] Renderer ready ✅');
+init3D();
+animate(0);
+</script>
+</body>
+</html>
